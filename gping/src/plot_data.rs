@@ -79,9 +79,7 @@ impl PlotData {
         let avg = items.iter().copied().sum::<f64>() / items.len() as f64;
         let jtr = jitter(&chronological);
 
-        let percentile_position = 0.95 * items.len() as f32;
-        let rounded_position = percentile_position.round() as usize;
-        let p95 = items.get(rounded_position).map(|i| **i).unwrap_or(0f64);
+        let p95 = percentile(&items, 95);
 
         // count timeouts
         let to = self.data.iter().filter(|(_, x)| x.is_nan()).count();
@@ -121,6 +119,19 @@ fn jitter(values: &[f64]) -> f64 {
         .map(|(prev, curr)| (curr - prev).abs())
         .sum::<f64>()
         / (values.len() - 1) as f64
+}
+
+/// The `pct`th percentile of `sorted` (which must be sorted in ascending order),
+/// using the nearest-rank method: the smallest value such that at least `pct`% of
+/// the values are less than or equal to it. Returns 0 for an empty slice.
+fn percentile(sorted: &[&f64], pct: usize) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    // ceil(pct * len / 100), computed in integers to avoid float rounding, is the
+    // 1-based rank of the percentile value.
+    let rank = (pct * sorted.len()).div_ceil(100).max(1);
+    *sorted[rank - 1]
 }
 
 impl<'a> From<&'a PlotData> for Dataset<'a> {
@@ -196,5 +207,34 @@ mod tests {
     #[test]
     fn test_jitter_empty_is_zero() {
         assert_eq!(jitter(&[]), 0.0);
+    }
+
+    fn p95_of(values: &[f64]) -> f64 {
+        let sorted: Vec<&f64> = values.iter().collect();
+        percentile(&sorted, 95)
+    }
+
+    #[test]
+    fn test_p95_with_few_samples_is_not_zero() {
+        // With 10 or fewer samples the 95th percentile is the largest one; it used to
+        // be looked up one past the end of the list and reported as 0.
+        assert_eq!(p95_of(&[42.0]), 42.0);
+        assert_eq!(p95_of(&[10.0, 20.0]), 20.0);
+        let ten: Vec<f64> = (1..=10).map(|v| v as f64).collect();
+        assert_eq!(p95_of(&ten), 10.0);
+    }
+
+    #[test]
+    fn test_p95_nearest_rank() {
+        // 95% of 20 samples is 19 of them, so p95 is the 19th smallest, not the max.
+        let twenty: Vec<f64> = (1..=20).map(|v| v as f64).collect();
+        assert_eq!(p95_of(&twenty), 19.0);
+        let hundred: Vec<f64> = (1..=100).map(|v| v as f64).collect();
+        assert_eq!(p95_of(&hundred), 95.0);
+    }
+
+    #[test]
+    fn test_p95_empty_is_zero() {
+        assert_eq!(p95_of(&[]), 0.0);
     }
 }
