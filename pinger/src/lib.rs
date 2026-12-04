@@ -244,6 +244,16 @@ pub enum PingCreationError {
 }
 
 pub fn get_pinger(options: PingOptions) -> std::result::Result<Arc<dyn Pinger>, PingCreationError> {
+    // Some backends pass the target to `ping` as a plain argument, where a
+    // leading `-` would be parsed as an option.
+    let hostname = options.target.to_string();
+    if hostname.starts_with('-') {
+        return Err(PingCreationError::HostnameError {
+            hostname,
+            err: io::Error::new(io::ErrorKind::InvalidInput, "must not start with '-'"),
+        });
+    }
+
     #[cfg(feature = "fake-ping")]
     if std::env::var("PINGER_FAKE_PING")
         .map(|e| e == "1")
