@@ -75,6 +75,16 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn rejects_target_that_looks_like_an_option() {
+        let options = PingOptions::new("-V", Duration::from_secs(1), None);
+        let err = crate::get_pinger(options).err().expect("expected an error");
+        assert!(matches!(
+            err,
+            crate::PingCreationError::HostnameError { .. }
+        ));
+    }
+
     fn opts() -> PingOptions {
         PingOptions::new("foo".to_string(), Duration::from_secs(1), None)
     }
