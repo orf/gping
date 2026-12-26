@@ -96,6 +96,8 @@ Options:
           Watch interval seconds (provide partial seconds like '0.5'). Default for ping is 0.2, default for cmd is 0.5.
   -b, --buffer <BUFFER>
           Determines the number of seconds to display in the graph. [default: 30]
+      --csv <FILE>
+          Write samples to a new CSV file (Unix time in ms, target, latency in microseconds; blank for timeouts)
   -4
           Resolve ping targets to IPv4 address
   -6
