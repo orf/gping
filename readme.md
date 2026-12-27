@@ -80,6 +80,13 @@ Table of Contents
 Just run `gping [host]`. `host` can be a command like `curl google.com` if the `--cmd` flag is used. You can also use
 shorthands like `aws:eu-west-1` or `aws:ca-central-1` to ping specific cloud regions. Only `aws` is currently supported.
 
+Use `gping --session-stats --buffer 30 localhost` to keep a running summary below each target.
+The graph and its usual statistics, including p95, still cover the last 30 seconds.
+The session row shows timeouts out of all observed results and their percentage.
+In `--cmd` mode, unsuccessful exits count as timeouts. Only successful results contribute
+to the minimum, average, maximum and jitter (the mean absolute change between consecutive successes).
+The summary keeps running when the terminal is too short to show the extra rows.
+
 ```bash
 $ gping --help
 Ping, but with a graph.
@@ -96,6 +103,8 @@ Options:
           Watch interval seconds (provide partial seconds like '0.5'). Default for ping is 0.2, default for cmd is 0.5.
   -b, --buffer <BUFFER>
           Determines the number of seconds to display in the graph. [default: 30]
+      --session-stats
+          Show a second row per target with timeout and latency statistics since startup
   -4
           Resolve ping targets to IPv4 address
   -6
