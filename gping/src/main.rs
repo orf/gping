@@ -65,6 +65,11 @@ struct Args {
     /// Determines the number of seconds to display in the graph.
     #[arg(short, long, default_value = "30")]
     buffer: u64,
+
+    /// Show a second row per target with timeout and latency statistics since startup.
+    #[arg(long)]
+    session_stats: bool,
+
     /// Resolve ping targets to IPv4 address
     #[arg(short = '4', conflicts_with = "ipv6")]
     ipv4: bool,
@@ -426,6 +431,16 @@ fn validate_yrange(ymin: Option<u64>, ymax: Option<u64>) -> Result<()> {
     Ok(())
 }
 
+// Keep all targets and room for the chart visible when the terminal shrinks.
+fn header_height(args: &Args, terminal_height: u16, targets: usize) -> u16 {
+    let available = terminal_height.saturating_sub(args.vertical_margin.saturating_mul(2));
+    if args.session_stats && usize::from(available) >= targets * 2 + 3 {
+        2
+    } else {
+        1
+    }
+}
+
 fn generate_man_page(path: &Path) -> anyhow::Result<()> {
     let man = clap_mangen::Man::new(Args::command().version(None).long_version(None));
     let mut buffer: Vec<u8> = Default::default();
@@ -477,6 +492,7 @@ fn main() -> Result<()> {
             args.buffer,
             Style::default().fg(color),
             args.simple_graphics,
+            args.session_stats,
         ));
     }
 
@@ -606,13 +622,14 @@ fn main() -> Result<()> {
             }
             Event::Render => {
                 terminal.draw(|f| {
+                    let rows = header_height(&args, f.area().height, app.data.len());
                     let chunks = Layout::default()
                         .flex(Flex::Legacy)
                         .direction(Direction::Vertical)
                         .vertical_margin(args.vertical_margin)
                         .horizontal_margin(args.horizontal_margin)
                         .constraints(
-                            std::iter::repeat_n(Constraint::Length(1), app.data.len())
+                            std::iter::repeat_n(Constraint::Length(rows), app.data.len())
                                 .chain(iter::once(Constraint::Percentage(10)))
                                 .collect::<Vec<_>>(),
                         )
@@ -624,6 +641,10 @@ fn main() -> Result<()> {
                     let chart_chunk = &chunks[total_chunks - 1];
 
                     for (plot_data, chunk) in app.data.iter().zip(header_chunks) {
+                        let mut lines = chunk.rows();
+                        let Some(first) = lines.next() else {
+                            continue;
+                        };
                         let header_layout = Layout::default()
                             .direction(Direction::Horizontal)
                             .constraints(
@@ -639,11 +660,16 @@ fn main() -> Result<()> {
                                 ]
                                 .as_ref(),
                             )
-                            .split(*chunk);
+                            .split(first);
 
                         for (area, paragraph) in header_layout.iter().zip(plot_data.header_stats())
                         {
                             f.render_widget(paragraph, *area);
+                        }
+                        if let Some(line) = lines.next() {
+                            if let Some(summary) = plot_data.session_header() {
+                                f.render_widget(summary, line);
+                            }
                         }
                     }
 
@@ -704,7 +730,7 @@ mod tests {
 
     /// An app holding a single host whose samples are the given microsecond values.
     fn app_with(samples: &[f64], yrange: (Option<f64>, Option<f64>)) -> App {
-        let mut plot = PlotData::new("host".to_string(), 30, Style::default(), false);
+        let mut plot = PlotData::new("host".to_string(), 30, Style::default(), false, false);
         let now = Local::now().timestamp_millis() as f64 / 1_000f64;
         for (i, value) in samples.iter().enumerate() {
             plot.data.push((now + i as f64, *value));
@@ -717,6 +743,17 @@ mod tests {
             .iter()
             .map(|span| span.content.to_string())
             .collect()
+    }
+
+    #[test]
+    fn session_rows_are_opt_in_and_leave_room_for_the_chart() {
+        let default = Args::try_parse_from(["gping", "host"]).unwrap();
+        assert_eq!(header_height(&default, 24, 1), 1);
+
+        let args = Args::try_parse_from(["gping", "--session-stats", "a", "b"]).unwrap();
+        assert_eq!(header_height(&args, 9, 2), 2);
+        assert_eq!(header_height(&args, 8, 2), 1);
+        assert_eq!(header_height(&args, 1, 2), 1);
     }
 
     // --ymin/--ymax are exact requests: the 10% buffer we add to automatically derived
