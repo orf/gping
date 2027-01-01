@@ -40,15 +40,7 @@ Table of Contents
 * Cargo (**This requires `rustc` version 1.67.0 or greater**): `cargo install gping`
 * Arch Linux: `pacman -S gping`
 * Alpine linux: `apk add gping`
-* Ubuntu >23.10/Debian >13: `apt install gping`
-* Ubuntu/Debian ([Azlux's repo](https://packages.azlux.fr/)):
-  ```bash
-  echo 'deb [signed-by=/usr/share/keyrings/azlux.gpg] https://packages.azlux.fr/debian/ bookworm main' | sudo tee /etc/apt/sources.list.d/azlux.list
-  sudo apt install gpg curl
-  curl -s https://azlux.fr/repo.gpg.key | gpg --dearmor | sudo tee /usr/share/keyrings/azlux.gpg > /dev/null
-  sudo apt update
-  sudo apt install gping
-  ```
+* Ubuntu 24.04 and newer / Debian 13 (Trixie) and newer: `sudo apt install gping`
 * Gentoo ([dm9pZCAq overlay](https://github.com/gentoo-mirror/dm9pZCAq)):
   ```sh
   sudo eselect repository enable dm9pZCAq
