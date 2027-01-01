@@ -54,6 +54,16 @@ impl PlotData {
 
     pub fn header_stats(&self) -> Vec<Paragraph<'_>> {
         let ping_header = Paragraph::new(self.display.clone()).style(self.style);
+        let Some(&(_, last)) = self.data.last() else {
+            return vec![ping_header];
+        };
+        let last_label = if last.is_nan() {
+            "last t/o".to_owned()
+        } else {
+            format!("last {:?}", Duration::from_micros(last as u64))
+        };
+        let mut header = vec![ping_header, Paragraph::new(last_label).style(self.style)];
+
         // Chronologically-ordered (i.e. not sorted) latencies, used for the jitter
         // calculation which needs to compare consecutive samples in the order they
         // actually occurred.
@@ -70,40 +80,32 @@ impl PlotData {
             .map(|(_, v)| v)
             .sorted_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
             .collect();
-        if items.is_empty() {
-            return vec![ping_header];
+        let timeouts = self.data.len() - items.len();
+        let timeout_count = Paragraph::new(format!("t/o {timeouts}")).style(self.style);
+
+        if let (Some(min), Some(max)) = (items.first(), items.last()) {
+            let avg = items.iter().copied().sum::<f64>() / items.len() as f64;
+            let jtr = jitter(&chronological);
+            let percentile_position = 0.95 * items.len() as f32;
+            let rounded_position = percentile_position.round() as usize;
+            let p95 = items.get(rounded_position).map(|i| **i).unwrap_or(0f64);
+
+            for (label, value) in [
+                ("min", **min),
+                ("max", **max),
+                ("avg", avg),
+                ("jtr", jtr),
+                ("p95", p95),
+            ] {
+                let duration = Duration::from_micros(value as u64);
+                header.push(Paragraph::new(format!("{label} {duration:?}")).style(self.style));
+            }
+        } else {
+            // Leave the latency columns blank until there is a reply in the window.
+            header.resize_with(7, || Paragraph::new(""));
         }
-
-        let min = **items.first().unwrap();
-        let max = **items.last().unwrap();
-        let avg = items.iter().copied().sum::<f64>() / items.len() as f64;
-        let jtr = jitter(&chronological);
-
-        let percentile_position = 0.95 * items.len() as f32;
-        let rounded_position = percentile_position.round() as usize;
-        let p95 = items.get(rounded_position).map(|i| **i).unwrap_or(0f64);
-
-        // count timeouts
-        let to = self.data.iter().filter(|(_, x)| x.is_nan()).count();
-
-        let last = self.data.last().unwrap_or(&(0f64, 0f64)).1;
-
-        vec![
-            ping_header,
-            Paragraph::new(format!("last {:?}", Duration::from_micros(last as u64)))
-                .style(self.style),
-            Paragraph::new(format!("min {:?}", Duration::from_micros(min as u64)))
-                .style(self.style),
-            Paragraph::new(format!("max {:?}", Duration::from_micros(max as u64)))
-                .style(self.style),
-            Paragraph::new(format!("avg {:?}", Duration::from_micros(avg as u64)))
-                .style(self.style),
-            Paragraph::new(format!("jtr {:?}", Duration::from_micros(jtr as u64)))
-                .style(self.style),
-            Paragraph::new(format!("p95 {:?}", Duration::from_micros(p95 as u64)))
-                .style(self.style),
-            Paragraph::new(format!("t/o {to:?}")).style(self.style),
-        ]
+        header.push(timeout_count);
+        header
     }
 }
 
@@ -141,6 +143,40 @@ impl<'a> From<&'a PlotData> for Dataset<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tui::buffer::Buffer;
+    use tui::layout::Rect;
+    use tui::widgets::Widget;
+
+    #[test]
+    fn latest_timeout_is_labelled_in_the_header() {
+        let mut plot = PlotData::new("host".to_string(), 5, Style::default(), false);
+        assert_eq!(plot.header_stats().len(), 1);
+        plot.data.extend([(1.0, 500.0), (2.0, f64::NAN)]);
+        let header = plot.header_stats();
+
+        let area = Rect::new(0, 0, 8, 1);
+        let mut buffer = Buffer::empty(area);
+        header[1].clone().render(area, &mut buffer);
+        let last = (0..area.width)
+            .map(|x| buffer.cell((x, 0)).unwrap().symbol())
+            .collect::<String>();
+        assert_eq!(last, "last t/o");
+    }
+
+    #[test]
+    fn header_shows_timeouts_before_the_first_reply() {
+        let mut plot = PlotData::new("host".to_string(), 5, Style::default(), false);
+        plot.data.extend([(1.0, f64::NAN), (2.0, f64::NAN)]);
+        let header = plot.header_stats();
+        assert_eq!(header.len(), 8);
+        let area = Rect::new(0, 0, 20, 1);
+        let mut buffer = Buffer::empty(area);
+        header[7].clone().render(area, &mut buffer);
+        let timeouts = (0..area.width)
+            .map(|x| buffer.cell((x, 0)).unwrap().symbol())
+            .collect::<String>();
+        assert_eq!(timeouts.trim_end(), "t/o 2");
+    }
 
     // Regression test for the buffer trim in `PlotData::update`: every point older than
     // `buffer` seconds should be dropped, including the single oldest stale point, which
