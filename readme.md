@@ -40,15 +40,24 @@ Table of Contents
 * Cargo (**This requires `rustc` version 1.67.0 or greater**): `cargo install gping`
 * Arch Linux: `pacman -S gping`
 * Alpine linux: `apk add gping`
-* Ubuntu >23.10/Debian >13: `apt install gping`
-* Ubuntu/Debian ([Azlux's repo](https://packages.azlux.fr/)):
+* Ubuntu 24.04 and newer / Debian 13 (Trixie) and newer: `sudo apt install gping`
+* Debian 12 (Bookworm; [Azlux's third-party repository](https://packages.azlux.fr/)):
+  If you previously added the Azlux entry in `/etc/apt/sources.list.d/azlux.list`, remove that old entry first so APT does not load duplicate sources.
   ```bash
-  echo 'deb [signed-by=/usr/share/keyrings/azlux.gpg] https://packages.azlux.fr/debian/ bookworm main' | sudo tee /etc/apt/sources.list.d/azlux.list
-  sudo apt install gpg curl
-  curl -s https://azlux.fr/repo.gpg.key | gpg --dearmor | sudo tee /usr/share/keyrings/azlux.gpg > /dev/null
+  sudo apt update
+  sudo apt install curl
+  sudo curl -fsSL https://azlux.fr/repo.gpg -o /usr/share/keyrings/azlux-archive-keyring.gpg
+  sudo tee /etc/apt/sources.list.d/azlux.sources > /dev/null <<'EOF'
+  Types: deb
+  URIs: https://packages.azlux.fr/debian/
+  Suites: bookworm
+  Components: main
+  Signed-By: /usr/share/keyrings/azlux-archive-keyring.gpg
+  EOF
   sudo apt update
   sudo apt install gping
   ```
+  See the repository's installation instructions for other supported Debian releases.
 * Gentoo ([dm9pZCAq overlay](https://github.com/gentoo-mirror/dm9pZCAq)):
   ```sh
   sudo eselect repository enable dm9pZCAq
