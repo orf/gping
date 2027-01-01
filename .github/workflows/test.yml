@@ -24,6 +24,9 @@ jobs:
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             archive: zip
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+            archive: zip
         os: [ 'ubuntu-24.04' ]
         target:
           - armv7-linux-androideabi
@@ -59,7 +62,7 @@ jobs:
           args: --locked
 
       - name: Sanity check
-        if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-apple-darwin' || matrix.target == 'x86_64-pc-windows-msvc'
+        if: matrix.target == 'x86_64-unknown-linux-gnu' || matrix.target == 'aarch64-apple-darwin' || matrix.target == 'x86_64-pc-windows-msvc' || matrix.target == 'aarch64-pc-windows-msvc'
         run: cargo run --target ${{ matrix.target }} -- --help
 
       - name: Build release

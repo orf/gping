@@ -13,7 +13,7 @@ lazy-regex = "3.5.1"
 rand = { version = "0.10.0", optional = true }
 
 [target.'cfg(windows)'.dependencies]
-winping = "0.10.1"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_System_IO"] }
 
 [dev-dependencies]
 os_info = "3.14.0"
