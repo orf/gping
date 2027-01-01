@@ -41,23 +41,6 @@ Table of Contents
 * Arch Linux: `pacman -S gping`
 * Alpine linux: `apk add gping`
 * Ubuntu 24.04 and newer / Debian 13 (Trixie) and newer: `sudo apt install gping`
-* Debian 12 (Bookworm; [Azlux's third-party repository](https://packages.azlux.fr/)):
-  If you previously added the Azlux entry in `/etc/apt/sources.list.d/azlux.list`, remove that old entry first so APT does not load duplicate sources.
-  ```bash
-  sudo apt update
-  sudo apt install curl
-  sudo curl -fsSL https://azlux.fr/repo.gpg -o /usr/share/keyrings/azlux-archive-keyring.gpg
-  sudo tee /etc/apt/sources.list.d/azlux.sources > /dev/null <<'EOF'
-  Types: deb
-  URIs: https://packages.azlux.fr/debian/
-  Suites: bookworm
-  Components: main
-  Signed-By: /usr/share/keyrings/azlux-archive-keyring.gpg
-  EOF
-  sudo apt update
-  sudo apt install gping
-  ```
-  See the repository's installation instructions for other supported Debian releases.
 * Gentoo ([dm9pZCAq overlay](https://github.com/gentoo-mirror/dm9pZCAq)):
   ```sh
   sudo eselect repository enable dm9pZCAq
