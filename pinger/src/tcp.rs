@@ -5,6 +5,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Instant;
 
+use crate::target::{IPVersion, Target};
 use crate::{PingCreationError, PingMode, PingOptions, PingResult, Pinger, RstBehaviour};
 
 pub struct TcpPinger {
@@ -17,19 +18,35 @@ impl TcpPinger {
     /// Resolve the target once, up front, so that a bad hostname surfaces as an error
     /// from `start` rather than as an endless stream of failed pings.
     fn resolve(&self) -> Result<SocketAddr, PingCreationError> {
-        let hostname = self.options.target.to_string();
-        let socket_str = format!("{hostname}:{}", self.port);
-        socket_str
-            .to_socket_addrs()
-            .map_err(|err| PingCreationError::HostnameError {
-                hostname: hostname.clone(),
-                err,
-            })?
-            .next()
-            .ok_or_else(|| PingCreationError::HostnameError {
-                hostname,
-                err: io::Error::other("name resolved to no addresses"),
-            })
+        match &self.options.target {
+            Target::IP(ip) => Ok(SocketAddr::new(*ip, self.port)),
+            Target::Hostname { domain, version } => {
+                let addrs = (domain.as_str(), self.port)
+                    .to_socket_addrs()
+                    .map_err(|err| PingCreationError::HostnameError {
+                        hostname: domain.clone(),
+                        err,
+                    })?;
+                addrs
+                    .into_iter()
+                    .find(|addr| match version {
+                        IPVersion::Any => true,
+                        IPVersion::V4 => addr.is_ipv4(),
+                        IPVersion::V6 => addr.is_ipv6(),
+                    })
+                    .ok_or_else(|| {
+                        let msg = match version {
+                            IPVersion::Any => "name resolved to no addresses",
+                            IPVersion::V4 => "name resolved to no IPv4 addresses",
+                            IPVersion::V6 => "name resolved to no IPv6 addresses",
+                        };
+                        PingCreationError::HostnameError {
+                            hostname: domain.clone(),
+                            err: io::Error::other(msg),
+                        }
+                    })
+            }
+        }
     }
 }
 
@@ -86,5 +103,60 @@ impl Pinger for TcpPinger {
         });
 
         Ok(rx)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+    use std::time::Duration;
+
+    fn make_tcp_pinger(options: PingOptions) -> TcpPinger {
+        TcpPinger::from_options(options.with_mode(PingMode::TCP {
+            rst: RstBehaviour::Pong,
+            port: Some(443),
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn resolve_ipv4_literal() {
+        let pinger = make_tcp_pinger(PingOptions::new("127.0.0.1", Duration::from_secs(1), None));
+        assert_eq!(
+            pinger.resolve().unwrap(),
+            SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 443)
+        );
+    }
+
+    #[test]
+    fn resolve_ipv6_literal() {
+        let pinger = make_tcp_pinger(PingOptions::new("::1", Duration::from_secs(1), None));
+        assert_eq!(
+            pinger.resolve().unwrap(),
+            SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 443)
+        );
+    }
+
+    #[test]
+    fn resolve_rejects_ipv4_literal_when_ipv6_requested() {
+        let pinger = make_tcp_pinger(PingOptions::new_ipv6(
+            "127.0.0.1",
+            Duration::from_secs(1),
+            None,
+        ));
+        assert!(matches!(
+            pinger.resolve(),
+            Err(PingCreationError::HostnameError { .. })
+        ));
+    }
+
+    #[test]
+    fn resolve_rejects_ipv6_literal_when_ipv4_requested() {
+        let pinger = make_tcp_pinger(PingOptions::new_ipv4("::1", Duration::from_secs(1), None));
+        assert!(matches!(
+            pinger.resolve(),
+            Err(PingCreationError::HostnameError { .. })
+        ));
     }
 }
