@@ -5,7 +5,7 @@ use clap::{CommandFactory, Parser};
 use itertools::{Itertools, MinMaxResult};
 use pinger::{ping, PingMode, PingOptions, PingResult};
 use std::io;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::iter;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::Path;
@@ -65,6 +65,11 @@ struct Args {
     /// Determines the number of seconds to display in the graph.
     #[arg(short, long, default_value = "30")]
     buffer: u64,
+
+    /// Write samples to a new CSV file (Unix time in ms, target, latency in microseconds; blank for timeouts)
+    #[arg(long, value_name = "FILE")]
+    csv: Option<std::path::PathBuf>,
+
     /// Resolve ping targets to IPv4 address
     #[arg(short = '4', conflicts_with = "ipv6")]
     ipv4: bool,
@@ -435,6 +440,24 @@ fn generate_man_page(path: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn write_sample(
+    mut output: impl Write,
+    timestamp_ms: i64,
+    target: &str,
+    duration: Option<Duration>,
+) -> io::Result<()> {
+    let latency = duration
+        .map(|d| d.as_micros().to_string())
+        .unwrap_or_default();
+    writeln!(
+        output,
+        "{},\"{}\",{}",
+        timestamp_ms,
+        target.replace('"', "\"\""),
+        latency
+    )
+}
+
 fn main() -> Result<()> {
     if let Some(path) = std::env::var_os("GENERATE_MANPAGE") {
         return generate_man_page(Path::new(&path));
@@ -489,6 +512,15 @@ fn main() -> Result<()> {
     let ping_args: Option<Vec<String>> = args.ping_args.clone();
     #[cfg(target_os = "windows")]
     let ping_args: Option<Vec<String>> = None;
+
+    let mut csv = if let Some(path) = &args.csv {
+        let mut file = std::fs::File::create_new(path)
+            .with_context(|| format!("Failed to create {}", path.display()))?;
+        writeln!(file, "timestamp_ms,target,latency_us")?;
+        Some(file)
+    } else {
+        None
+    };
 
     let (key_tx, rx) = mpsc::channel();
 
@@ -588,21 +620,30 @@ fn main() -> Result<()> {
         Ok(())
     });
 
-    loop {
+    let csv_result = loop {
         match rx.recv()? {
             Event::Update(host_id, update) => {
-                match update {
-                    Update::Result(duration) => app.update(host_id, Some(duration)),
-                    Update::Timeout => app.update(host_id, None),
-                    Update::Unknown => (),
-                    Update::Terminated(e, _) if e.success() => {
-                        break;
-                    }
+                let sample = match update {
+                    Update::Result(duration) => Some(duration),
+                    Update::Timeout => None,
+                    Update::Unknown => continue,
+                    Update::Terminated(e, _) if e.success() => break Ok(()),
                     Update::Terminated(e, stderr) => {
                         eprintln!("There was an error running ping: {e}\nStderr: {stderr}\n");
-                        break;
+                        break Ok(());
                     }
                 };
+                if let Some(file) = &mut csv {
+                    if let Err(err) = write_sample(
+                        file,
+                        Utc::now().timestamp_millis(),
+                        &hosts_or_commands[host_id],
+                        sample,
+                    ) {
+                        break Err(err);
+                    }
+                }
+                app.update(host_id, sample);
             }
             Event::Render => {
                 terminal.draw(|f| {
@@ -672,10 +713,10 @@ fn main() -> Result<()> {
             }
             Event::Terminate => {
                 killed.store(true, Ordering::Release);
-                break;
+                break Ok(());
             }
         }
-    }
+    };
     killed.store(true, Ordering::Relaxed);
 
     disable_raw_mode()?;
@@ -695,12 +736,33 @@ fn main() -> Result<()> {
         execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
     };
 
-    Ok(())
+    csv_result.context("Failed to write CSV sample")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn csv_records_replies_and_timeouts_only_when_requested() {
+        assert!(Args::parse_from(["gping", "localhost"]).csv.is_none());
+        let args = Args::parse_from(["gping", "--csv", "results.csv", "localhost"]);
+        assert_eq!(args.csv.as_deref(), Some(Path::new("results.csv")));
+
+        let mut output = Vec::new();
+        write_sample(
+            &mut output,
+            1000,
+            "localhost",
+            Some(Duration::from_micros(1250)),
+        )
+        .unwrap();
+        write_sample(&mut output, 1200, "echo \"a,b\"", None).unwrap();
+        assert_eq!(
+            output,
+            b"1000,\"localhost\",1250\n1200,\"echo \"\"a,b\"\"\",\n"
+        );
+    }
 
     /// An app holding a single host whose samples are the given microsecond values.
     fn app_with(samples: &[f64], yrange: (Option<f64>, Option<f64>)) -> App {
